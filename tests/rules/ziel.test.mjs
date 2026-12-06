@@ -65,7 +65,7 @@ describe("firestore.rules: Ziel (target)", function () {
   beforeEach(async () => {
     await testEnv.clearFirestore();
     await seed(async (db) => {
-      await db.doc(`members/${MEMBER}`).set({ note: "Testmitglied" });
+      await db.doc(`members/${MEMBER}`).set({ note: "Testmitglied", write: true });
       await db.doc(`members/${OWNER}`).set({ role: "owner", name: "Marco" });
       await db.doc("containers/kueche").set({ name: "Küche", type: "raum" });
       await db.doc("containers/kiste-1").set({ name: "Kiste 1", type: "box" });

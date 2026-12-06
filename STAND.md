@@ -1,8 +1,9 @@
 # Aktueller Stand
 
-Letzter Stand: 2026-11-21, Paket "Ziel" (Branch `ziel-umzug`, noch nicht gemergt/gepusht; **vorher
-neue Regeln veröffentlichen**, siehe unten). Diese Datei fasst den Fortschritt zusammen, damit man (auch mit einer
-neuen Claude-Session auf einem anderen Gerät) nahtlos weitermachen kann.
+Letzter Stand: 2026-12-06, Paket "Schreibrechte" (Branch `schreibrechte`, noch nicht gemergt/gepusht;
+**vorher bestehenden Mitgliedern `write` geben und neue Regeln veröffentlichen**, siehe unten). Diese Datei
+fasst den Fortschritt zusammen, damit man (auch mit einer neuen Claude-Session auf einem anderen Gerät)
+nahtlos weitermachen kann.
 
 **Die App läuft:** https://marcosandrokraft.github.io/kraft-inventar/ – mit Anmeldung per E-Mail-Link,
 Zugriff nur für freigeschaltete Personen.
@@ -174,6 +175,39 @@ Quellen: [Auth-Limits](https://firebase.google.com/docs/auth/limits) (5 Mails/Ta
 [Regeln: Abrechnung](https://firebase.google.com/docs/firestore/security/rules-conditions),
 [Firestore-Preise](https://firebase.google.com/docs/firestore/pricing).
 
+## Paket "Schreibrechte" (2026-12-06, Branch `schreibrechte`, noch nicht gemergt/gepusht)
+
+Der Owner schaltet pro Mitglied ein/aus, wer ändern darf: Hilfe (?) → "Mitglieder & Schreibrechte".
+Feld `write` (boolean) im members-Dokument. **Fehlt es, darf die Person nur lesen** – auch bei allen
+bisherigen Mitgliedern, sobald die neuen Regeln gelten.
+
+**Was du tun musst (genau in dieser Reihenfolge):**
+
+1. **Bestehenden Mitgliedern Schreibrecht geben:** Firebase-Konsole → Firestore Database → Daten →
+   Sammlung `members` → pro Person, die weiter ändern soll: "Feld hinzufügen" → Name `write`, Typ
+   **boolean**, Wert `true` → Speichern. (Dein Owner-Dokument braucht das nicht – Owner dürfen immer.)
+   Lässt du das weg, können diese Personen nach Schritt 2 nur noch lesen, bis du sie nach Schritt 3 in
+   der App freischaltest.
+2. **Regeln veröffentlichen – VOR dem Merge/Push:** Firestore Database → Regeln → kompletten Inhalt
+   von [firestore.rules](firestore.rules) einfügen → Veröffentlichen.
+3. **Dann mergen und pushen:** `git checkout main && git merge schreibrechte && git push`.
+   Danach auf den Handys 1–2× neu laden (Service Worker **v17**).
+
+**Umgesetzt:**
+
+- **Regeln:** `mayWrite()` = Owner, oder `write == true` (genau der Wert true) und keine Sperre. Der Owner
+  darf `members` auflisten und lesen und bei Nicht-Ownern **nur** das Feld `write` (true/false) ändern;
+  `role`, `name`, Anlegen und Löschen bleiben Sache der Konsole. Mitglieder lesen weiterhin nur ihr
+  eigenes Dokument und können nichts an `members` ändern.
+- **App:** Owner sieht unter Hilfe "Mitglieder & Schreibrechte" (Liste mit Name, Adresse und Schalter
+  "Darf ändern", Owner ohne Schalter). Das eigene members-Dokument wird live beobachtet: Entzug oder
+  Freigabe wirkt sofort, ohne Neuladen. Ohne Schreibrecht verschwinden die Ändern-Knöpfe **ohne Hinweis**
+  (so gewünscht); kein Balken. Die Sperre für alle bleibt zusätzlich bestehen.
+- Nebenbei behoben: Der Einführungs-Hinweis lag auf dem Handy über offenen Dialogen.
+
+**Tests:** `npm test` 229/229, `npm run test:rules` 120/120 (neu: `tests/rules/schreibrechte.test.mjs`),
+`npm run test:e2e` 26/26 + 14/14 (neu F6b, F6c) + 9/9.
+
 ## Paket "Übung & Icons" (2026-11-07, Branch `features-uebung`, noch nicht gemergt/gepusht)
 
 **Was du tun musst (genau in dieser Reihenfolge):**
@@ -226,7 +260,9 @@ Nicht getestet: echte Firebase-Datenbank (Regeln nur im Emulator), echte Handys,
 Firebase-Konsole → Firestore Database → Daten → auf oberster Ebene (🏠, **nicht** innerhalb eines
 Behälters!) Sammlung `members` → "Dokument hinzufügen" → Dokument-ID = E-Mail-Adresse in
 Kleinbuchstaben (keine Automatische ID, keine Leerzeichen) → Feld `name` (string) → Speichern.
-Die Person öffnet die App und meldet sich mit genau dieser Adresse an. Entfernen = Dokument löschen.
+Die Person öffnet die App und meldet sich mit genau dieser Adresse an. Sie darf zuerst **nur lesen**;
+Schreibrecht gibst du in der App (Hilfe → Mitglieder & Schreibrechte) oder in der Konsole mit Feld
+`write` (boolean) = `true`. Owner: Feld `role` (string) = `owner`. Entfernen = Dokument löschen.
 
 **Adressen nie in Dateien im Repo schreiben – das Repo ist öffentlich.**
 

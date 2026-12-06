@@ -7,7 +7,7 @@ service cloud.firestore {
 
     // Freigeschaltete Adressen stehen NICHT hier (Repo ist öffentlich), sondern in der Sammlung
     // "members": pro Person ein Dokument, Dokument-ID = E-Mail-Adresse in Kleinbuchstaben.
-    // Anlegen nur über die Firebase-Konsole (siehe STAND.md).
+    // Anlegen nur über die Firebase-Konsole (siehe STAND.md); Schreibrecht (write) schaltet der Owner in der App.
     function isMember() {
       return request.auth != null
         && request.auth.token.email is string
@@ -21,7 +21,7 @@ service cloud.firestore {
     }
 
     // Owner = Mitglied, dessen eigenes members-Dokument role == "owner" hat (nur exakt dieser Wert).
-    // Wird nur in der Firebase-Konsole gesetzt; die App kann members nicht schreiben.
+    // Wird nur in der Firebase-Konsole gesetzt; die App kann role nicht ändern.
     function isOwner() {
       return isMember() && get(ownMemberPath()).data.get('role', '') == 'owner';
     }
@@ -35,18 +35,32 @@ service cloud.firestore {
       return exists(lockPath()) && get(lockPath()).data.get('locked', false) == true;
     }
 
-    // Schreiben unter containers/**: Mitglied, und bei aktiver Sperre nur der Owner.
-    // Reihenfolge: im Normalfall (nicht gesperrt) wird das members-Dokument nicht gelesen,
-    // nur exists() auf members und settings/lock.
-    function mayWrite() {
-      return isMember() && (!isLocked() || isOwner());
+    // Schreibrecht pro Mitglied: Feld write == true im eigenen members-Dokument. Fehlt es (z.B. bei
+    // neu in der Konsole eingetragenen Personen), darf die Person nur lesen. Der Owner schaltet es in
+    // der App ein/aus (siehe match /members unten).
+    function hasWriteRight() {
+      return get(ownMemberPath()).data.get('write', false) == true;
     }
 
-    // Die Mitgliederliste kann aus der App nicht geändert und nicht aufgelistet werden.
-    // Lesen nur des EIGENEN Dokuments (App erfährt so role und name), fremde bleiben verborgen.
+    // Schreiben unter containers/**: Owner immer; andere Mitglieder mit Schreibrecht, solange keine
+    // Sperre aktiv ist. isOwner() und hasWriteRight() lesen dasselbe members-Dokument (wird pro
+    // Anfrage nur einmal gelesen).
+    function mayWrite() {
+      return isMember() && (isOwner() || (hasWriteRight() && !isLocked()));
+    }
+
+    // Mitgliederliste: Anlegen/Löschen nur in der Firebase-Konsole.
+    // - Jedes Mitglied liest sein EIGENES Dokument (App erfährt so role, name, write).
+    // - Der Owner darf alle lesen/auflisten und bei anderen Mitgliedern (nicht bei Owners) nur das
+    //   Feld write (true/false) ändern. role, name usw. bleiben unverändert.
     match /members/{email} {
-      allow get: if isMember() && email == request.auth.token.email.lower();
-      allow list, write: if false;
+      allow get: if isMember() && (email == request.auth.token.email.lower() || isOwner());
+      allow list: if isOwner();
+      allow update: if isOwner()
+        && resource.data.get('role', '') != 'owner'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['write'])
+        && request.resource.data.write is bool;
+      allow create, delete: if false;
     }
 
     // Form von settings/lock: locked Pflicht, lockedAt/lockedBy optional (Anzeigename, keine E-Mail).
@@ -121,7 +135,7 @@ service cloud.firestore {
         && (!('updatedAt' in d) || d.updatedAt is timestamp);
     }
 
-    // Lesen: alle Mitglieder (auch bei Sperre). Schreiben: mayWrite() (bei Sperre nur Owner).
+    // Lesen: alle Mitglieder (auch bei Sperre). Schreiben: mayWrite() (Schreibrecht; bei Sperre nur Owner).
     // Formprüfung vor mayWrite(), damit ungültige Anfragen keine Dokument-Zugriffe kosten.
     match /containers/{containerId} {
       allow read: if isMember();

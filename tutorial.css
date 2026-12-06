@@ -217,3 +217,6 @@
 @media print {
   .tut-root, .tut-hint { display: none !important; }
 }
+
+/* Offener Dialog (Hilfe, Mitglieder, Details …): Einführungs-Hinweis nicht über die Dialog-Knöpfe legen. */
+body:has(.photo-overlay) .tut-hint { display: none; }

@@ -52,7 +52,7 @@ describe("firestore.rules: Besucher ohne Freischaltung", function () {
     await testEnv.clearFirestore();
     await testEnv.withSecurityRulesDisabled(async (ctx) => {
       const db = ctx.firestore();
-      await db.doc(`members/${MEMBER}`).set({ name: "Alice" });
+      await db.doc(`members/${MEMBER}`).set({ name: "Alice", write: true });
       await db.doc(`members/${OWNER}`).set({ role: "owner", name: "Owner" });
       await db.doc("settings/lock").set({ locked: false });
       await db.doc("settings/andere").set({ x: 1 });

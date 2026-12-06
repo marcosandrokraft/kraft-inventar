@@ -54,6 +54,11 @@ Sammlungen) und schreiben nichts (auch keine Freischaltung, keine Sperre, keine 
 Zeichen, ohne "/"; beim Behälter nicht die eigene ID), setzen/entfernen per merge, update, deleteField und
 Batch; ungültige Werte abgelehnt; Nicht-Mitglieder und (bei Sperre) Nicht-Owner dürfen kein Ziel setzen.
 
+`tests/rules/schreibrechte.test.mjs` (Paket Schreibrechte): ohne `write` nur lesen, nur `write === true`
+zählt, Sperre gilt auch mit Schreibrecht, Owner schreibt immer; Owner listet/liest `members` und ändert bei
+Nicht-Ownern nur `write` (bool) – kein role/name, kein Anlegen/Löschen, keine Owner-Einträge; Mitglieder und
+Fremde können Schreibrechte weder ändern noch auflisten.
+
 ### Voraussetzungen
 
 - Node.js 16 oder neuer (getestet mit v16.16.0), danach einmal `npm install`.
@@ -126,7 +131,8 @@ Dateien durch die Fakes, jede Anfrage an gstatic.com gilt als Fehler.
 `node tests/e2e/features.mjs <filter>`): F1–F2 Icon-Vorschlag, Wahl im Raster, Anzeige-Reihenfolge,
 Icons in Suche/Ablaufliste, 360 px; F3–F4 Übungsmodus ohne Anmeldung (Firebase wird nicht ausgeführt,
 keine Anfragen an Google), Speichern in localStorage, Zurücksetzen, Beenden, Übungs-QR-Codes, echter
-Code im Übungsmodus → nur Hinweis; F5–F6 Sperre als Nicht-Owner (alles ausgeblendet, keine Schreibzugriffe)
+Code im Übungsmodus → nur Hinweis; F6b Owner schaltet Schreibrechte (nur `write` geschrieben), F6c Mitglied
+ohne Schreibrecht: Knöpfe ohne Hinweis ausgeblendet, Freigabe/Entzug wirkt live; F5–F6 Sperre als Nicht-Owner (alles ausgeblendet, keine Schreibzugriffe)
 und als Owner (sperren/entsperren mit Bestätigung, Name statt Adresse); F7–F8 Einführung komplett
 durchgespielt (13 Schritte, 360 px), Hinweis einmalig, Escape; F9 Abmelden löscht Übungsdaten,
 Kopfzeile bei 360 px.

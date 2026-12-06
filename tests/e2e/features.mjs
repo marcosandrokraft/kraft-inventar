@@ -301,6 +301,71 @@ test("F6 Sperre aus Sicht des Owners: schreibt weiter, sperrt und entsperrt mit 
   await t.done();
 });
 
+test("F6b Owner: Mitglieder & Schreibrechte ein-/ausschalten (360 px, nur write wird geschrieben)", async () => {
+  const t = await open("index.html", {
+    ...MOBILE,
+    seed: {
+      "members/tester@example.com": { name: "Marco", role: "owner" },
+      "members/sandra@example.com": { name: "Sandra", write: true },
+      "members/jonas@example.com": { name: "Jonas" },
+      "containers/keller": { name: "Keller" },
+    },
+  });
+  const { page } = t;
+  await page.waitForSelector('#container-list a.card[data-cid="keller"]');
+  await page.click("#help-btn");
+  await page.click('.photo-dialog [data-action="members"]');
+  await page.waitForSelector('.member-row[data-member="jonas@example.com"]');
+  const rows = await page.$$eval(".member-row", (els) => els.map((e) => [e.dataset.member, e.querySelector('input[role="switch"]')?.checked ?? "owner"]));
+  assertEqual(rows, [["tester@example.com", "owner"], ["jonas@example.com", false], ["sandra@example.com", true]], "Owner zuerst, dann nach Name; Standard ohne write = aus");
+  await noHorizontalScroll(page, "Mitglieder-Dialog 360 px");
+  await page.click('.member-row[data-member="jonas@example.com"] .switch');
+  await waitUntil(page, () => document.getElementById("toast").textContent.includes("Jonas darf jetzt ändern"));
+  await page.click('.member-row[data-member="sandra@example.com"] .switch');
+  await waitUntil(page, () => document.getElementById("toast").textContent.includes("Sandra kann jetzt nur noch lesen"));
+  const w = await t.writes();
+  assertEqual(w.map((x) => [x.op, x.path, x.data]), [
+    ["update", "members/jonas@example.com", { write: true }],
+    ["update", "members/sandra@example.com", { write: false }],
+  ], "Nur das Feld write geschrieben");
+  await page.click('.photo-dialog [data-action="close"]');
+  await t.done();
+});
+
+test("F6c Mitglied ohne Schreibrecht: nur Lesen ohne Hinweis; Entzug/Freigabe wirkt live", async () => {
+  const t = await open("index.html?c=keller", {
+    ...MOBILE,
+    seed: {
+      "members/tester@example.com": { name: "Jonas" },
+      "containers/keller": { name: "Keller" },
+      "containers/keller/items/reis": { name: "Reis", qty: 2, unit: "Packung" },
+    },
+  });
+  const { page } = t;
+  await page.waitForSelector('#items .card[data-id="reis"]');
+  await waitUntil(page, () => document.body.classList.contains("read-only"));
+  assert(!(await page.isVisible("#mode-bar")), "Kein Balken/Hinweis (Wunsch: nur ausblenden)");
+  for (const sel of ["#add-item-form", "#select-btn", "#edit-btn", '#items .card [data-action="inc"]']) {
+    assert(!(await page.locator(sel).first().isVisible()), `${sel} ausgeblendet`);
+  }
+  await page.click("#help-btn");
+  assert(await page.locator('.photo-dialog [data-action="members"]').count() === 0, "Kein Mitglieder-Knopf für Nicht-Owner");
+  await page.keyboard.press("Escape");
+  // Owner gibt Schreibrecht (anderes Gerät) → Knöpfe erscheinen ohne Neuladen
+  await page.evaluate(() => window.__fakeRemoteSet("members/tester@example.com", { name: "Jonas", write: true }));
+  await waitUntil(page, () => !document.body.classList.contains("read-only"));
+  await page.click('#items .card[data-id="reis"] [data-action="inc"]');
+  await waitUntil(page, () => document.querySelector('#items .card[data-id="reis"] .qty-value').textContent === "3");
+  // ... und entzieht es wieder
+  await page.evaluate(() => window.__fakeRemoteSet("members/tester@example.com", { name: "Jonas", write: false }));
+  await waitUntil(page, () => document.body.classList.contains("read-only"));
+  const before = (await t.writes()).length;
+  await page.click('#items .card[data-id="reis"] [data-action="set"]');
+  await waitUntil(page, () => document.getElementById("toast").textContent.includes("Nur Lesen"));
+  assertEqual((await t.writes()).length, before, "Keine weiteren Schreibzugriffe");
+  await t.done();
+});
+
 test("F7 Einführung: Hinweis einmalig, kompletter Durchlauf im Übungsmodus (360 px)", async () => {
   const t = await open("index.html", { ...MOBILE, seed: { "containers/keller": { name: "Keller" } } });
   const { page } = t;

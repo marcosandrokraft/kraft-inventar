@@ -66,7 +66,7 @@ describe("firestore.rules: Icon, Owner, Sperre", function () {
   beforeEach(async () => {
     await testEnv.clearFirestore();
     await seed(async (db) => {
-      await db.doc(`members/${MEMBER}`).set({ note: "Testmitglied" });
+      await db.doc(`members/${MEMBER}`).set({ note: "Testmitglied", write: true });
       await db.doc(`members/${OWNER}`).set({ role: "owner", name: "Marco" });
       await db.doc("containers/keller").set({ name: "Keller" });
       await db.doc("containers/keller/items/reis").set({ name: "Reis", qty: 1, unit: "Packung" });

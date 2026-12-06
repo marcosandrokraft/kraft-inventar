@@ -66,7 +66,7 @@ describe("firestore.rules", function () {
   beforeEach(async () => {
     await testEnv.clearFirestore();
     await seed(async (db) => {
-      await db.doc(`members/${MEMBER}`).set({ note: "Testmitglied" });
+      await db.doc(`members/${MEMBER}`).set({ note: "Testmitglied", write: true });
       await db.doc(`members/${OWNER}`).set({ role: "owner", name: "Marco" });
       await db.doc("containers/keller").set({ name: "Keller" });
       await db.doc("containers/keller/items/reis").set({ name: "Reis", qty: 1, unit: "Packung" });
@@ -139,7 +139,7 @@ describe("firestore.rules", function () {
       await assertSucceeds(db.doc("containers/keller/items/nudeln").set(validItem()));
     });
 
-    it("members: nur eigenes Dokument lesbar, fremde/Liste nicht, Schreiben nie", async () => {
+    it("members: Mitglied liest nur das eigene Dokument; Owner liest alle, ändert nur write", async () => {
       const db = member();
       await assertSucceeds(db.doc(`members/${MEMBER}`).get());
       await assertSucceeds(member("Alice@Example.COM").doc(`members/${MEMBER}`).get());
@@ -151,8 +151,8 @@ describe("firestore.rules", function () {
       await assertFails(db.doc(`members/${MEMBER}`).delete());
       const owner = member(OWNER, "owner");
       await assertSucceeds(owner.doc(`members/${OWNER}`).get());
-      await assertFails(owner.doc(`members/${MEMBER}`).get());
-      await assertFails(owner.collection("members").get());
+      await assertSucceeds(owner.doc(`members/${MEMBER}`).get());
+      await assertSucceeds(owner.collection("members").get());
       await assertFails(owner.doc(`members/${MEMBER}`).set({ role: "owner" }, { merge: true }));
       await assertFails(owner.doc(`members/${OWNER}`).set({ name: "X" }, { merge: true }));
       await assertFails(owner.doc(`members/${MEMBER}`).delete());

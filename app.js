@@ -133,25 +133,31 @@ const {
 // --- Sperre (Owner) ---
 // settings/lock { locked, lockedBy } – bei Sperre dürfen nur Owner (members/<adresse>.role == "owner")
 // schreiben, das prüfen die Regeln. Die App zeigt das vorher an und schreibt dann gar nicht erst.
-const lockState = { locked: false, lockedBy: "", owner: false, name: "" };
+// Schreibrecht pro Mitglied: members/<adresse>.write == true (schaltet der Owner unter Hilfe →
+// Mitglieder). Ohne Schreibrecht nur Lesen; die Knöpfe verschwinden ohne Hinweis (Wunsch des Owners).
+// write startet mit true, bis das members-Dokument da ist (die Regeln entscheiden sowieso).
+const lockState = { locked: false, lockedBy: "", owner: false, name: "", write: true };
 // Erfüllt, sobald Rolle und Sperre bekannt sind (im Übungsmodus sofort). Automatisches Anlegen per
 // QR-Code wartet darauf, damit bei langsamem Netz nicht in eine Sperre hineingeschrieben wird.
 let lockKnown;
 const lockReady = new Promise((resolve) => { lockKnown = resolve; });
 if (PRACTICE) lockKnown();
 function readOnly() {
-  return !PRACTICE && lockState.locked && !lockState.owner;
+  return !PRACTICE && !lockState.owner && (lockState.locked || !lockState.write);
 }
 const LOCKED_TEXT = "Vorübergehend gesperrt – nur Lesen";
+function readOnlyText() {
+  return lockState.locked ? LOCKED_TEXT : "Nur Lesen";
+}
 function lockedError() {
-  const err = new Error(LOCKED_TEXT);
+  const err = new Error(readOnlyText());
   err.code = "locked";
   return err;
 }
 // Vor jeder Änderung: gesperrt → freundliche Meldung statt "permission-denied".
 function blockedByLock() {
   if (!readOnly()) return false;
-  toast(`${LOCKED_TEXT}. Zum Üben: Übungsmodus (Hilfe oben).`, 4000);
+  toast(`${readOnlyText()}. Zum Üben: Übungsmodus (Hilfe oben).`, 4000);
   return true;
 }
 // Schreibfunktionen: bei Sperre gar nicht erst schreiben (Sicherheitsnetz, falls ein Knopf übersehen wurde).
@@ -288,8 +294,8 @@ function confirmFirst(btn, fn, label = "Löschen?") {
 // vom Server kommt (ohne Netz) evtl. erst viel später. Fehler (z.B. Regeln) werden trotzdem gemeldet.
 function background(promise, what = "Speichern") {
   promise.catch((err) => {
-    if (err.code === "locked" || (err.code === "permission-denied" && lockState.locked && !lockState.owner)) {
-      toast(`${LOCKED_TEXT} – nichts geändert.`, 4000);
+    if (err.code === "locked" || (err.code === "permission-denied" && readOnly())) {
+      toast(`${readOnlyText()} – nichts geändert.`, 4000);
       return;
     }
     // Übung: Grenze erreicht bzw. Speicher voll → verständliche Meldung mit "Zurücksetzen".
@@ -592,6 +598,7 @@ const ICON_PATHS = {
   lock: '<rect x="4.5" y="10.5" width="15" height="10" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/>',
   help: '<circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.6a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2-2.4 3.6"/><path d="M12 17.2v.01"/>',
   practice: '<path d="m2.5 9 9.5-4.5L21.5 9 12 13.5z"/><path d="M6.5 11.2v4.3c1.6 1.4 3.5 2 5.5 2s3.9-.6 5.5-2v-4.3M21.5 9v5"/>',
+  users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18.5 14.2A6.5 6.5 0 0 1 21.5 20"/>',
   flag: '<path d="M5.5 21V4"/><path d="M5.5 4.5h11.8a.6.6 0 0 1 .5.9L15.6 9l2.2 3.6a.6.6 0 0 1-.5.9H5.5"/>',
 };
 function svgIcon(paths, cls) {
@@ -1723,19 +1730,30 @@ function toggleLock() {
   toast(lock ? "Gesperrt – andere können nur noch lesen" : "Entsperrt – alle können wieder ändern", 3000);
 }
 
-// Rolle (eigenes members-Dokument) und Sperre (settings/lock) beobachten. Mit älteren Regeln sind
-// beide nicht lesbar → kein Owner, nicht gesperrt (wie bisher).
-// Rolle und Sperre werden parallel geladen. Die Rolle wird nur beim Start gelesen (Änderung in der
-// Konsole wirkt nach dem Neuladen).
+// Rolle/Schreibrecht (eigenes members-Dokument) und Sperre (settings/lock) live beobachten: Entzieht
+// der Owner das Schreibrecht, verschwinden die Knöpfe sofort. Nicht lesbar (ältere Regeln) → kein
+// Owner, Schreibrecht offen lassen (die Regeln entscheiden).
 function watchLock(user) {
   const email = (user.email || "").toLowerCase();
-  const role = !email ? Promise.resolve() : getDoc(doc(db, "members", email)).then((m) => {
-    const d = m.exists() ? m.data() : {};
-    lockState.owner = d.role === "owner";
-    lockState.name = typeof d.name === "string" ? d.name.trim().slice(0, 100) : "";
-  }).catch(() => { lockState.owner = false; });
   let firstLock;
   const lockLoaded = new Promise((resolve) => { firstLock = resolve; });
+  let firstRole;
+  const role = new Promise((resolve) => { firstRole = resolve; });
+  if (!email) firstRole();
+  else {
+    onSnapshot(doc(db, "members", email), (m) => {
+      const d = m.exists() ? m.data() : {};
+      lockState.owner = d.role === "owner";
+      lockState.name = typeof d.name === "string" ? d.name.trim().slice(0, 100) : "";
+      lockState.write = d.write === true;
+      firstRole();
+      lockLoaded.then(updateModeBar);
+    }, () => {
+      lockState.owner = false;
+      lockState.write = true;
+      firstRole();
+    });
+  }
   onSnapshot(doc(db, "settings", "lock"), (snap) => {
     const d = snap.exists() ? snap.data() : {};
     lockState.locked = d.locked === true;
@@ -1825,6 +1843,9 @@ function showHelpDialog() {
     <p class="muted dialog-note">Nur für dich (Owner): ${lockState.locked ? "Die echten Daten sind für andere gesperrt." : "Sperren, damit andere vorübergehend nur lesen können."}</p>
     <div class="photo-actions">
       <button type="button" data-action="lock" class="neutral">${icon("lock")}${lockState.locked ? "Echte Daten entsperren" : "Echte Daten sperren"}</button>
+    </div>
+    <div class="photo-actions">
+      <button type="button" data-action="members" class="neutral">${icon("users")}Mitglieder &amp; Schreibrechte</button>
     </div>` : ""}
     <div class="photo-actions">
       <button type="button" data-action="close" class="secondary">Schliessen</button>
@@ -1843,6 +1864,54 @@ function showHelpDialog() {
   const resetBtn = overlay.querySelector('[data-action="reset"]');
   resetBtn?.addEventListener("click", confirmFirst(resetBtn, () => { close(); resetPractice(); }, "Wirklich zurücksetzen?"));
   overlay.querySelector('[data-action="lock"]')?.addEventListener("click", () => { close(); toggleLock(); });
+  overlay.querySelector('[data-action="members"]')?.addEventListener("click", () => { close(); showMembersDialog(); });
+}
+
+// Owner: Schreibrecht der Mitglieder ein-/ausschalten (members/<adresse>.write). Mitglieder anlegen und
+// entfernen geht weiterhin nur in der Firebase-Konsole. Owner-Einträge sind nicht schaltbar.
+// Live-Liste, damit Änderungen von einem anderen Gerät sofort sichtbar sind.
+function showMembersDialog() {
+  if (PRACTICE || !lockState.owner) return;
+  const { overlay } = openDialog(`
+    <strong>Mitglieder</strong>
+    <p class="muted dialog-note">Schalte ein, wer ändern darf. Ohne Schreibrecht kann die Person alles sehen, aber nichts ändern.
+      Neue Personen trägst du in der Firebase-Konsole ein – sie dürfen zuerst nur lesen.</p>
+    <ul class="member-list" aria-live="polite"><li class="muted">Wird geladen …</li></ul>
+    <div class="photo-actions">
+      <button type="button" data-action="close" class="secondary">Schliessen</button>
+    </div>
+  `);
+  const list = overlay.querySelector(".member-list");
+  const unsub = onSnapshot(collection(db, "members"), (snap) => {
+    const rows = snap.docs.map((d) => {
+      const data = d.data();
+      const name = typeof data.name === "string" && data.name.trim() ? data.name.trim().slice(0, 100) : "";
+      return { id: d.id, name, owner: data.role === "owner", write: data.write === true };
+    }).sort((a, b) => Number(b.owner) - Number(a.owner) || (a.name || a.id).localeCompare(b.name || b.id, "de"));
+    list.innerHTML = rows.map((r) => `
+      <li class="member-row" data-member="${escapeHtml(r.id)}">
+        <span class="member-name"><b>${escapeHtml(r.name || r.id)}</b>${r.name ? `<small>${escapeHtml(r.id)}</small>` : ""}</span>
+        ${r.owner
+          ? '<span class="member-tag">Owner</span>'
+          : `<label class="switch"><input type="checkbox" role="switch" ${r.write ? "checked" : ""}
+              aria-label="${escapeHtml(r.name || r.id)} darf ändern" /><span aria-hidden="true">Darf ändern</span></label>`}
+      </li>`).join("") || '<li class="muted">Keine Mitglieder gefunden.</li>';
+  }, (err) => {
+    list.innerHTML = `<li class="muted">Mitglieder nicht lesbar (${escapeHtml(err.code || err.message)}). Sind die neuen Regeln veröffentlicht?</li>`;
+  });
+  list.addEventListener("change", (e) => {
+    const input = e.target.closest('input[role="switch"]');
+    const row = input?.closest(".member-row");
+    if (!row) return;
+    const id = row.dataset.member;
+    const label = row.querySelector(".member-name b").textContent;
+    background(updateDoc(doc(db, "members", id), { write: input.checked }), "Schreibrecht ändern");
+    toast(input.checked ? `${label} darf jetzt ändern` : `${label} kann jetzt nur noch lesen`, 3000);
+  });
+  // Listener beim Schliessen beenden (Overlay wird entfernt).
+  new MutationObserver((_, obs) => {
+    if (!overlay.isConnected) { unsub(); obs.disconnect(); }
+  }).observe(document.body, { childList: true });
 }
 
 function setupHelp() {

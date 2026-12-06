@@ -24,6 +24,10 @@ function load(key, fallback) {
 let store = load(STORE_KEY, null);
 if (!store) {
   store = JSON.parse(JSON.stringify(window.__seed || {}));
+  // Angemeldete Testperson ist standardmässig Mitglied mit Schreibrecht (wie im echten Betrieb nach
+  // Freischaltung durch den Owner). Eigene members-Einträge im Seed haben Vorrang.
+  const email = (window.__fakeUser && window.__fakeUser.email) || "tester@example.com";
+  if (!window.__fakeSignedOut && !store[`members/${email}`]) store[`members/${email}`] = { name: "Tester", write: true };
 }
 window.__writes = load(WRITES_KEY, []);
 
@@ -36,6 +40,13 @@ function persist() {
 persist();
 
 window.__fakeDb = () => JSON.parse(JSON.stringify(store));
+// Änderung "von einem anderen Gerät" (z.B. Owner entzieht das Schreibrecht): nicht in __writes.
+window.__fakeRemoteSet = (path, data) => {
+  if (data === null) delete store[path];
+  else store[path] = JSON.parse(JSON.stringify(data));
+  persist();
+  notifyAll();
+};
 
 // ---- Sentinels ----
 class FieldValue {
